@@ -1,278 +1,422 @@
+//
+// 2D Rubik's Cube Simulator and Solver
+// Author: Anurag Singha
+//
+
+#include <bits/stdc++.h>
 #include <SFML/Graphics.hpp>
 #include <vector>
-#include <array>
 #include <string>
-#include <ctime>
-#include <cstdlib>
-#include <tuple>
+#include <iostream>
+#include <fstream>
 
-// Cube face colors
-const sf::Color COLORS[6] = {
-    sf::Color::White,    // White
-    sf::Color::Yellow,   // Yellow
-    sf::Color::Red,      // Red
-    sf::Color(255,140,0),// Orange
-    sf::Color::Blue,     // Blue
-    sf::Color::Green     // Green
+#include "../Model/RubiksCube.h"
+#include "../Model/RubiksCubeBitboard.cpp"
+#include "../Solver/DFSSolver.h"
+#include "../Solver/BFSSolver.h"
+#include "../Solver/IDDFSSolver.h"
+#include "../Solver/IDAstarSolver.h"
+#include "../PatternDatabases/CornerDBMaker.h"
+
+using namespace std;
+
+// --- UI Constants ---
+const int BUTTON_WIDTH = 60, BUTTON_HEIGHT = 40, BUTTON_MARGIN = 10;
+const int BUTTON_START_X = 170, BUTTON_START_Y = 530;
+const int DROPDOWN_X = 700, DROPDOWN_Y = 120, DROPDOWN_W = 140, DROPDOWN_H = 34;
+
+// --- Move Labels ---
+vector<string> moveLabels = {
+    "F", "R", "U", "B", "L", "D",
+    "F'", "R'", "U'", "B'", "L'", "D'",
+    "F2", "R2", "U2", "B2", "L2", "D2"
 };
 
-const char* COLOR_NAMES[6] = {"W", "Y", "R", "O", "B", "G"};
-
-// Face indices
-enum { WHITE=0, YELLOW=1, RED=2, ORANGE=3, BLUE=4, GREEN=5 };
-
-// Button struct
-struct Button {
-    sf::RectangleShape rect;
-    sf::Text label;
-    std::string action;
+vector<RubiksCube::MOVE> moveEnums = {
+    RubiksCube::MOVE::F, RubiksCube::MOVE::R, RubiksCube::MOVE::U, RubiksCube::MOVE::B, RubiksCube::MOVE::L, RubiksCube::MOVE::D,
+    RubiksCube::MOVE::FPRIME, RubiksCube::MOVE::RPRIME, RubiksCube::MOVE::UPRIME, RubiksCube::MOVE::BPRIME, RubiksCube::MOVE::LPRIME, RubiksCube::MOVE::DPRIME,
+    RubiksCube::MOVE::F2, RubiksCube::MOVE::R2, RubiksCube::MOVE::U2, RubiksCube::MOVE::B2, RubiksCube::MOVE::L2, RubiksCube::MOVE::D2
 };
 
-class Cube {
-public:
-    // 6 faces, each 3x3
-    std::array<std::array<std::array<int, 3>, 3>, 6> faces;
-    Cube() { reset(); }
-    void reset() {
-        for (int f = 0; f < 6; ++f)
-            for (int i = 0; i < 3; ++i)
-                for (int j = 0; j < 3; ++j)
-                    faces[f][i][j] = f;
-    }
-    void scramble() {
-        for (int i = 0; i < 30; ++i) {
-            int move = rand() % 12;
-            doMove(move);
-        }
-    }
-    // Move mapping: 0=F,1=F',2=R,3=R',4=U,5=U',6=B,7=B',8=L,9=L',10=D,11=D'
-    void doMove(int move) {
-        switch(move) {
-            case 0: rotateFace(WHITE, true);  rotateF(); break;
-            case 1: rotateFace(WHITE, false); rotateF(); rotateF(); rotateF(); break;
-            case 2: rotateFace(GREEN, true);  rotateR(); break;
-            case 3: rotateFace(GREEN, false); rotateR(); rotateR(); rotateR(); break;
-            case 4: rotateFace(RED, true);    rotateU(); break;
-            case 5: rotateFace(RED, false);   rotateU(); rotateU(); rotateU(); break;
-            case 6: rotateFace(YELLOW, true); rotateB(); break;
-            case 7: rotateFace(YELLOW, false);rotateB(); rotateB(); rotateB(); break;
-            case 8: rotateFace(BLUE, true);   rotateL(); break;
-            case 9: rotateFace(BLUE, false);  rotateL(); rotateL(); rotateL(); break;
-            case 10:rotateFace(ORANGE, true); rotateD(); break;
-            case 11:rotateFace(ORANGE, false);rotateD(); rotateD(); rotateD(); break;
-        }
-    }
-private:
-    void rotateFace(int f, bool cw) {
-        auto& m = faces[f];
-        std::array<std::array<int,3>,3> t = m;
-        if (cw) {
-            for (int i=0; i<3; ++i) for (int j=0; j<3; ++j) m[j][2-i] = t[i][j];
-        } else {
-            for (int i=0; i<3; ++i) for (int j=0; j<3; ++j) m[2-j][i] = t[i][j];
-        }
-    }
-    // The following functions rotate the side stickers for each move
-    void rotateF() {
-        // F: White face
-        int t[3];
-        for (int i=0; i<3; ++i) t[i]=faces[RED][2][i];
-        for (int i=0; i<3; ++i) faces[RED][2][i]=faces[BLUE][2-i][2];
-        for (int i=0; i<3; ++i) faces[BLUE][i][2]=faces[ORANGE][0][2-i];
-        for (int i=0; i<3; ++i) faces[ORANGE][0][i]=faces[GREEN][i][0];
-        for (int i=0; i<3; ++i) faces[GREEN][i][0]=t[i];
-    }
-    void rotateR() {
-        int t[3];
-        for (int i=0; i<3; ++i) t[i]=faces[RED][i][2];
-        for (int i=0; i<3; ++i) faces[RED][i][2]=faces[WHITE][i][2];
-        for (int i=0; i<3; ++i) faces[WHITE][i][2]=faces[YELLOW][2-i][0];
-        for (int i=0; i<3; ++i) faces[YELLOW][i][0]=faces[ORANGE][2-i][2];
-        for (int i=0; i<3; ++i) faces[ORANGE][i][2]=t[i];
-    }
-    void rotateU() {
-        int t[3];
-        for (int i=0; i<3; ++i) t[i]=faces[WHITE][0][i];
-        for (int i=0; i<3; ++i) faces[WHITE][0][i]=faces[GREEN][0][i];
-        for (int i=0; i<3; ++i) faces[GREEN][0][i]=faces[YELLOW][0][i];
-        for (int i=0; i<3; ++i) faces[YELLOW][0][i]=faces[BLUE][0][i];
-        for (int i=0; i<3; ++i) faces[BLUE][0][i]=t[i];
-    }
-    void rotateB() {
-        int t[3];
-        for (int i=0; i<3; ++i) t[i]=faces[RED][0][i];
-        for (int i=0; i<3; ++i) faces[RED][0][i]=faces[GREEN][2-i][2];
-        for (int i=0; i<3; ++i) faces[GREEN][i][2]=faces[ORANGE][2][2-i];
-        for (int i=0; i<3; ++i) faces[ORANGE][2][i]=faces[BLUE][i][0];
-        for (int i=0; i<3; ++i) faces[BLUE][i][0]=t[i];
-    }
-    void rotateL() {
-        int t[3];
-        for (int i=0; i<3; ++i) t[i]=faces[RED][i][0];
-        for (int i=0; i<3; ++i) faces[RED][i][0]=faces[ORANGE][i][0];
-        for (int i=0; i<3; ++i) faces[ORANGE][i][0]=faces[YELLOW][2-i][2];
-        for (int i=0; i<3; ++i) faces[YELLOW][i][2]=faces[WHITE][2-i][0];
-        for (int i=0; i<3; ++i) faces[WHITE][i][0]=t[i];
-    }
-    void rotateD() {
-        int t[3];
-        for (int i=0; i<3; ++i) t[i]=faces[WHITE][2][i];
-        for (int i=0; i<3; ++i) faces[WHITE][2][i]=faces[BLUE][2][i];
-        for (int i=0; i<3; ++i) faces[BLUE][2][i]=faces[YELLOW][2][i];
-        for (int i=0; i<3; ++i) faces[YELLOW][2][i]=faces[GREEN][2][i];
-        for (int i=0; i<3; ++i) faces[GREEN][2][i]=t[i];
-    }
+// --- Solver Dropdown ---
+vector<string> solverNames = {"BFS", "DFS", "IDDFS", "IDA*"};
+int selectedSolver = 3; // Default IDA*
+bool dropdownOpen = false;
+
+// --- Cube Drawing Colors ---
+// 0: White (U), 1: Green (L), 2: Red (F), 3: Blue (R), 4: Orange (B), 5: Yellow (D)
+vector<sf::Color> faceColors = {
+    sf::Color::White,
+    sf::Color::Green,
+    sf::Color::Red,
+    sf::Color::Blue,
+    sf::Color(255, 140, 0),
+    sf::Color::Yellow
 };
 
-// Button creation helper
-Button makeButton(const sf::Font& font, const std::string& label, float x, float y, float w, float h, const std::string& action) {
-    Button btn;
-    btn.rect.setPosition(x, y);
-    btn.rect.setSize({w, h});
-    btn.rect.setFillColor(sf::Color(70, 120, 200));
-    btn.rect.setOutlineColor(sf::Color::Black);
-    btn.rect.setOutlineThickness(2);
-    btn.label.setFont(font);
-    btn.label.setString(label);
-    btn.label.setCharacterSize(22);
-    btn.label.setFillColor(sf::Color::White);
-    sf::FloatRect textRect = btn.label.getLocalBounds();
-    btn.label.setOrigin(textRect.left + textRect.width/2, textRect.top + textRect.height/2);
-    btn.label.setPosition(x + w/2, y + h/2);
-    btn.action = action;
-    return btn;
+string statusText = "Ready";
+
+// --- Draw the cube in cross layout without overlap ---
+void drawCube(sf::RenderWindow& window, sf::Font& font, RubiksCubeBitboard& cube) {
+    int size = 34, gap = 2;
+    int faceSpan = 3 * size; // 102 px per face
+    int startX = 140, startY = 120;
+
+    // Correct non-overlapping face positions:
+    //       U(0)
+    // L(1)  F(2)  R(3)  B(4)
+    //       D(5)
+    int faceX[6] = {
+        startX + faceSpan,      // U
+        startX,                 // L
+        startX + faceSpan,      // F
+        startX + 2 * faceSpan,  // R
+        startX + 3 * faceSpan,  // B
+        startX + faceSpan       // D
+    };
+
+    int faceY[6] = {
+        startY,                 // U
+        startY + faceSpan,      // L
+        startY + faceSpan,      // F
+        startY + faceSpan,      // R
+        startY + faceSpan,      // B
+        startY + 2 * faceSpan   // D
+    };
+
+    for (int f = 0; f < 6; ++f) {
+        for (int i = 0; i < 3; ++i) {
+            for (int j = 0; j < 3; ++j) {
+                sf::RectangleShape sq(sf::Vector2f(size - gap, size - gap));
+                sq.setPosition(faceX[f] + j * size, faceY[f] + i * size);
+                RubiksCube::COLOR c = cube.getColor((RubiksCube::FACE)f, i, j);
+                int cIdx = (int)c;
+                if (cIdx >= 0 && cIdx < 6) sq.setFillColor(faceColors[cIdx]);
+                else sq.setFillColor(sf::Color::White);
+                sq.setOutlineThickness(1);
+                sq.setOutlineColor(sf::Color::Black);
+                window.draw(sq);
+            }
+        }
+    }
+
+    // Clean face labels positioned cleanly outside the faces
+    vector<string> faceLabels = {"W", "G", "R", "B", "O", "Y"};
+    for (int f = 0; f < 6; ++f) {
+        sf::Text t(faceLabels[f], font, 18);
+        t.setFillColor(sf::Color::Black);
+        t.setStyle(sf::Text::Bold);
+
+        float lx = faceX[f] + (faceSpan - t.getLocalBounds().width) / 2.0f;
+        float ly;
+        if (f == 0) ly = faceY[f] - 25;                  // Above U
+        else if (f == 5) ly = faceY[f] + faceSpan + 5;   // Below D
+        else ly = faceY[f] - 22;                         // Above horizontal faces
+
+        t.setPosition(lx, ly);
+        window.draw(t);
+    }
+}
+
+// --- Draw move buttons ---
+void drawMoveButtons(sf::RenderWindow& window, sf::Font& font, vector<sf::RectangleShape>& btns, vector<sf::Text>& btnLabels) {
+    btns.clear();
+    btnLabels.clear();
+    for (int row = 0; row < 3; ++row) {
+        for (int col = 0; col < 6; ++col) {
+            int idx = row * 6 + col;
+            sf::RectangleShape btn(sf::Vector2f(BUTTON_WIDTH, BUTTON_HEIGHT));
+            btn.setPosition(BUTTON_START_X + col * (BUTTON_WIDTH + BUTTON_MARGIN),
+                             BUTTON_START_Y + row * (BUTTON_HEIGHT + BUTTON_MARGIN));
+            btn.setFillColor(sf::Color(70, 120, 200));
+            btn.setOutlineThickness(2);
+            btn.setOutlineColor(sf::Color::Black);
+            btns.push_back(btn);
+
+            sf::Text label(moveLabels[idx], font, 20);
+            label.setFillColor(sf::Color::White);
+            label.setStyle(sf::Text::Bold);
+            sf::FloatRect bounds = label.getLocalBounds();
+            label.setPosition(btn.getPosition().x + (BUTTON_WIDTH - bounds.width) / 2.0f - bounds.left,
+                              btn.getPosition().y + (BUTTON_HEIGHT - bounds.height) / 2.0f - bounds.top);
+            btnLabels.push_back(label);
+        }
+    }
+}
+
+// --- Draw dropdown ---
+void drawDropdown(sf::RenderWindow& window, sf::Font& font) {
+    sf::RectangleShape dropdown(sf::Vector2f(DROPDOWN_W, DROPDOWN_H));
+    dropdown.setPosition(DROPDOWN_X, DROPDOWN_Y);
+    dropdown.setFillColor(sf::Color(180, 200, 255));
+    dropdown.setOutlineThickness(2);
+    dropdown.setOutlineColor(sf::Color::Black);
+    window.draw(dropdown);
+
+    sf::Text solverText(solverNames[selectedSolver], font, 18);
+    solverText.setPosition(DROPDOWN_X + 15, DROPDOWN_Y + 5);
+    solverText.setFillColor(sf::Color::Black);
+    window.draw(solverText);
+
+    if (dropdownOpen) {
+        for (size_t i = 0; i < solverNames.size(); ++i) {
+            sf::RectangleShape opt(sf::Vector2f(DROPDOWN_W, DROPDOWN_H));
+            opt.setPosition(DROPDOWN_X, DROPDOWN_Y + (i + 1) * DROPDOWN_H);
+            opt.setFillColor(i == (size_t)selectedSolver ? sf::Color(160, 185, 245) : sf::Color(220, 230, 255));
+            opt.setOutlineThickness(1);
+            opt.setOutlineColor(sf::Color::Black);
+            window.draw(opt);
+
+            sf::Text optText(solverNames[i], font, 18);
+            optText.setPosition(DROPDOWN_X + 15, DROPDOWN_Y + (i + 1) * DROPDOWN_H + 5);
+            optText.setFillColor(sf::Color::Black);
+            window.draw(optText);
+        }
+    }
+}
+
+// --- Draw main action buttons ---
+void drawActionButtons(sf::RenderWindow& window, sf::Font& font, vector<sf::RectangleShape>& abtns, vector<sf::Text>& abtnLabels) {
+    vector<string> actions = {"Scramble", "Reset", "Scan", "Solve"};
+    abtns.clear();
+    abtnLabels.clear();
+    for (size_t i = 0; i < actions.size(); ++i) {
+        sf::RectangleShape btn(sf::Vector2f(140, 42));
+        btn.setPosition(DROPDOWN_X, 190 + i * 65);
+        btn.setFillColor(sf::Color(70, 120, 200));
+        btn.setOutlineThickness(2);
+        btn.setOutlineColor(sf::Color::Black);
+        abtns.push_back(btn);
+
+        sf::Text label(actions[i], font, 20);
+        label.setFillColor(sf::Color::White);
+        label.setStyle(sf::Text::Bold);
+        sf::FloatRect bounds = label.getLocalBounds();
+        label.setPosition(btn.getPosition().x + (140 - bounds.width) / 2.0f - bounds.left,
+                          btn.getPosition().y + (42 - bounds.height) / 2.0f - bounds.top);
+        abtnLabels.push_back(label);
+    }
+}
+
+// --- Load scanned cube file generated by OpenCV ---
+bool loadScannedCube(RubiksCubeBitboard& cube, const string& filepath = "scanned_cube.txt") {
+    ifstream infile(filepath);
+    if (!infile.is_open()) return false;
+
+    string line;
+    for (int f = 0; f < 6; ++f) {
+        if (!getline(infile, line) || line.length() < 9) return false;
+        for (int i = 0; i < 9; ++i) {
+            int row = i / 3;
+            int col = i % 3;
+            char c = line[i];
+            RubiksCube::COLOR colEnum;
+            switch(c) {
+                case 'W': colEnum = RubiksCube::COLOR::WHITE; break;
+                case 'G': colEnum = RubiksCube::COLOR::GREEN; break;
+                case 'R': colEnum = RubiksCube::COLOR::RED; break;
+                case 'B': colEnum = RubiksCube::COLOR::BLUE; break;
+                case 'O': colEnum = RubiksCube::COLOR::ORANGE; break;
+                case 'Y': colEnum = RubiksCube::COLOR::YELLOW; break;
+                default:  colEnum = RubiksCube::COLOR::WHITE; break;
+            }
+            cube.setColor((RubiksCube::FACE)f, row, col, colEnum);
+        }
+    }
+    return true;
+}
+
+// --- Animate solution ---
+void animateSolution(RubiksCubeBitboard& cube, const vector<RubiksCube::MOVE>& moves,
+                     sf::RenderWindow& window, sf::Font& font,
+                     vector<sf::RectangleShape>& moveBtns, vector<sf::Text>& moveBtnLabels,
+                     vector<sf::RectangleShape>& actionBtns, vector<sf::Text>& actionBtnLabels) {
+    for (size_t step = 0; step < moves.size(); ++step) {
+        cube.move(moves[step]);
+        statusText = "Step " + to_string(step + 1) + "/" + to_string(moves.size()) + ": " + cube.getMove(moves[step]);
+
+        window.clear(sf::Color(220, 220, 255));
+
+        sf::Text title("2D Rubik's Cube Simulator", font, 32);
+        title.setFillColor(sf::Color(40, 40, 100));
+        title.setPosition(250, 30);
+        window.draw(title);
+
+        drawCube(window, font, cube);
+
+        for (size_t i = 0; i < moveBtns.size(); ++i) {
+            window.draw(moveBtns[i]);
+            window.draw(moveBtnLabels[i]);
+        }
+        for (size_t i = 0; i < actionBtns.size(); ++i) {
+            window.draw(actionBtns[i]);
+            window.draw(actionBtnLabels[i]);
+        }
+        drawDropdown(window, font);
+
+        sf::Text st(statusText, font, 18);
+        st.setFillColor(sf::Color(40, 40, 100));
+        st.setPosition(170, 485);
+        window.draw(st);
+
+        window.display();
+        sf::sleep(sf::milliseconds(220));
+    }
+    statusText = "Solved in " + to_string(moves.size()) + " moves!";
 }
 
 int main() {
-    srand((unsigned)time(0));
-    sf::RenderWindow window(sf::VideoMode(900, 750), "2D Rubik's Cube Simulator");
+    sf::RenderWindow window(sf::VideoMode(920, 700), "2D Rubik's Cube Simulator");
     window.setFramerateLimit(60);
 
-    // Load font
     sf::Font font;
-    if (!font.loadFromFile("arial.ttf")) {
-        // Try a fallback
-        if (!font.loadFromFile("C:/Windows/Fonts/arial.ttf")) {
-            return 1;
-        }
+    if (!font.loadFromFile("arial.ttf") && !font.loadFromFile("GUI/arial.ttf") && !font.loadFromFile("../GUI/arial.ttf")) {
+        cout << "Font not found!\n";
+        return 1;
     }
 
-    // Cube net layout (cross)
-    // Each face is 3x3 squares, each square is 40x40 px
-    const int S = 40;
-    const int ox = 220, oy = 100; // Centered horizontally for larger window
-    // Face positions: {face, x, y}
-    std::vector<std::tuple<int,int,int>> facePos = {
-        {WHITE, 3, 0}, // Top
-        {ORANGE, 0, 3}, // Left
-        {GREEN, 3, 3}, // Center
-        {RED, 6, 3}, // Right
-        {BLUE, 9, 3}, // Far right
-        {YELLOW, 3, 6} // Bottom
-    };
-
-    bool showSolverOptions = false;
-    // Buttons
-    std::vector<Button> buttons;
-    std::vector<Button> solverButtons;
-    std::vector<std::string> moveLabels = {"F","F'","R","R'","U","U'","B","B'","L","L'","D","D'"};
-    for (int i=0; i<6; ++i) {
-        buttons.push_back(makeButton(font, moveLabels[2*i],   240+70*i, 600, 60, 40, moveLabels[2*i]));
-        buttons.push_back(makeButton(font, moveLabels[2*i+1], 240+70*i, 650, 60, 40, moveLabels[2*i+1]));
-    }
-    // Right-side control buttons, spaced vertically
-    int rightX = 750, rightY = 100, btnW = 120, btnH = 45, btnGap = 20;
-    buttons.push_back(makeButton(font, "Scramble", rightX, rightY, btnW, btnH, "SCRAMBLE"));
-    buttons.push_back(makeButton(font, "Reset",    rightX, rightY+btnH+btnGap, btnW, btnH, "RESET"));
-    buttons.push_back(makeButton(font, "Scan",     rightX, rightY+2*(btnH+btnGap), btnW, btnH, "SCAN"));
-    buttons.push_back(makeButton(font, "Solve",    rightX, rightY+3*(btnH+btnGap), btnW, btnH, "SOLVE"));
-    // Solver option buttons (hidden by default), smaller and different color
-    int solverBtnW = 100, solverBtnH = 32, solverBtnGap = 12;
-    int solverStartY = rightY+4*(btnH+btnGap)+10;
-    auto makeSolverButton = [&](const std::string& label, int y, const std::string& action) {
-        Button btn = makeButton(font, label, rightX+10, y, solverBtnW, solverBtnH, action);
-        btn.rect.setFillColor(sf::Color(120, 180, 80)); // Greenish color
-        btn.label.setCharacterSize(12); // Smaller font size
-        sf::FloatRect textRect = btn.label.getLocalBounds();
-        btn.label.setOrigin(textRect.left + textRect.width/2, textRect.top + textRect.height/2);
-        btn.label.setPosition(btn.rect.getPosition().x + solverBtnW/2, btn.rect.getPosition().y + solverBtnH/2);
-        return btn;
-    };
-    solverButtons.push_back(makeSolverButton("DFS Solver",   solverStartY, "DFS_SOLVE"));
-    solverButtons.push_back(makeSolverButton("BFS Solver",   solverStartY+solverBtnH+solverBtnGap, "BFS_SOLVE"));
-    solverButtons.push_back(makeSolverButton("IDDFS Solver", solverStartY+2*(solverBtnH+solverBtnGap), "IDDFS_SOLVE"));
-    solverButtons.push_back(makeSolverButton("IDA* Solver",  solverStartY+3*(solverBtnH+solverBtnGap), "IDASTAR_SOLVE"));
-
-    Cube cube;
+    RubiksCubeBitboard cube;
+    vector<sf::RectangleShape> moveBtns, actionBtns;
+    vector<sf::Text> moveBtnLabels, actionBtnLabels;
+    drawMoveButtons(window, font, moveBtns, moveBtnLabels);
+    drawActionButtons(window, font, actionBtns, actionBtnLabels);
 
     while (window.isOpen()) {
         sf::Event event;
         while (window.pollEvent(event)) {
             if (event.type == sf::Event::Closed)
                 window.close();
+
+            // --- Mouse Clicks ---
             if (event.type == sf::Event::MouseButtonPressed && event.mouseButton.button == sf::Mouse::Left) {
-                sf::Vector2f mouse(event.mouseButton.x, event.mouseButton.y);
-                for (auto& btn : buttons) {
-                    if (btn.rect.getGlobalBounds().contains(mouse)) {
-                        if (btn.action == "SCRAMBLE") cube.scramble();
-                        else if (btn.action == "RESET") cube.reset();
-                        else if (btn.action == "SOLVE") showSolverOptions = !showSolverOptions;
-                        else {
-                            for (int i=0; i<12; ++i) if (btn.action == moveLabels[i]) cube.doMove(i);
+                sf::Vector2f mouse((float)event.mouseButton.x, (float)event.mouseButton.y);
+
+                // Move buttons
+                for (size_t i = 0; i < moveBtns.size(); ++i) {
+                    if (moveBtns[i].getGlobalBounds().contains(mouse)) {
+                        cube.move(moveEnums[i]);
+                        statusText = "Move: " + moveLabels[i];
+                    }
+                }
+
+                // Dropdown
+                sf::FloatRect ddRect(DROPDOWN_X, DROPDOWN_Y, DROPDOWN_W, DROPDOWN_H);
+                if (ddRect.contains(mouse)) {
+                    dropdownOpen = !dropdownOpen;
+                } else if (dropdownOpen) {
+                    for (size_t i = 0; i < solverNames.size(); ++i) {
+                        sf::FloatRect optRect(DROPDOWN_X, DROPDOWN_Y + (i + 1) * DROPDOWN_H, DROPDOWN_W, DROPDOWN_H);
+                        if (optRect.contains(mouse)) {
+                            selectedSolver = (int)i;
+                            statusText = "Solver: " + solverNames[selectedSolver];
+                            dropdownOpen = false;
+                            break;
+                        }
+                    }
+                    dropdownOpen = false;
+                } else {
+                    dropdownOpen = false;
+                }
+
+                // Action buttons
+                for (size_t i = 0; i < actionBtns.size(); ++i) {
+                    if (actionBtns[i].getGlobalBounds().contains(mouse)) {
+                        if (i == 0) {
+                            // Scramble
+                            auto performed = cube.randomShuffleCube(8);
+                            statusText = "Scrambled 8 moves";
+                        }
+                        else if (i == 1) {
+                            // Reset
+                            cube = RubiksCubeBitboard();
+                            statusText = "Cube Reset";
+                        }
+                        else if (i == 2) {
+                            // Scan from webcam (OpenCV)
+                            statusText = "Scanning with OpenCV webcam...";
+                            window.clear(sf::Color(220, 220, 255));
+                            window.display();
+
+                            cout << "Launching OpenCV webcam scanner..." << endl;
+                            int ret = system("python Vision/cube_scanner.py --output scanned_cube.txt");
+                            if (ret != 0) {
+                                cout << "Webcam unavailable, running mock scan..." << endl;
+                                system("python Vision/cube_scanner.py --mock --output scanned_cube.txt");
+                            }
+
+                            if (loadScannedCube(cube, "scanned_cube.txt")) {
+                                statusText = "Scanned cube loaded successfully!";
+                            } else {
+                                statusText = "Scan cancelled or failed.";
+                            }
+                        }
+                        else if (i == 3) {
+                            // Solve
+                            if (cube.isSolved()) {
+                                statusText = "Cube is already solved!";
+                                continue;
+                            }
+
+                            statusText = "Solving with " + solverNames[selectedSolver] + "...";
+                            window.clear(sf::Color(220, 220, 255));
+                            window.display();
+
+                            vector<RubiksCube::MOVE> solution;
+                            if (selectedSolver == 0) {
+                                BFSSolver<RubiksCubeBitboard, HashBitboard> solver(cube);
+                                solution = solver.solve();
+                            } else if (selectedSolver == 1) {
+                                DFSSolver<RubiksCubeBitboard, HashBitboard> solver(cube, 8);
+                                solution = solver.solve();
+                            } else if (selectedSolver == 2) {
+                                IDDFSSolver<RubiksCubeBitboard, HashBitboard> solver(cube, 7);
+                                solution = solver.solve();
+                            } else if (selectedSolver == 3) {
+                                string fileName = "Databases/cornerDepth5V1.txt";
+                                IDAstarSolver<RubiksCubeBitboard, HashBitboard> solver(cube, fileName);
+                                solution = solver.solve();
+                            }
+
+                            if (!solution.empty()) {
+                                animateSolution(cube, solution, window, font, moveBtns, moveBtnLabels, actionBtns, actionBtnLabels);
+                            } else {
+                                statusText = "No solution within search depth.";
+                            }
                         }
                     }
                 }
-                if (showSolverOptions) {
-                    for (auto& btn : solverButtons) {
-                        if (btn.rect.getGlobalBounds().contains(mouse)) {
-                            if (btn.action == "DFS_SOLVE")   { puts("DFS Solver selected"); }
-                            if (btn.action == "BFS_SOLVE")   { puts("BFS Solver selected"); }
-                            if (btn.action == "IDDFS_SOLVE") { puts("IDDFS Solver selected"); }
-                            if (btn.action == "IDASTAR_SOLVE") { puts("IDA* Solver selected"); }
-                        }
-                    }
-                }
-            }
-        }
-        window.clear(sf::Color(230,230,255));
-
-        // Draw cube net
-        for (size_t idx = 0; idx < facePos.size(); ++idx) {
-            int face, fx, fy;
-            std::tie(face, fx, fy) = facePos[idx];
-            for (int i=0; i<3; ++i) for (int j=0; j<3; ++j) {
-                sf::RectangleShape sq({(float)S-2, (float)S-2});
-                sq.setPosition(ox+S*fx+S*j, oy+S*fy+S*i);
-                sq.setFillColor(COLORS[cube.faces[face][i][j]]);
-                sq.setOutlineColor(sf::Color::Black);
-                sq.setOutlineThickness(2);
-                window.draw(sq);
-            }
-            sf::Text t(COLOR_NAMES[face], font, 18);
-            t.setFillColor(sf::Color::Black);
-            t.setOrigin(t.getLocalBounds().width/2, 0);
-            t.setPosition(ox + S*fx + 1.5*S, oy + S*fy - 22);
-            window.draw(t);
-        }
-
-        // Draw buttons
-        for (auto& btn : buttons) {
-            window.draw(btn.rect);
-            window.draw(btn.label);
-        }
-        if (showSolverOptions) {
-            for (auto& btn : solverButtons) {
-                window.draw(btn.rect);
-                window.draw(btn.label);
             }
         }
 
-        sf::Text title("2D Rubik's Cube Simulator", font, 28);
-        title.setFillColor(sf::Color(30,60,160));
-        title.setPosition(160, 30);
+        window.clear(sf::Color(220, 220, 255));
+
+        sf::Text title("2D Rubik's Cube Simulator", font, 32);
+        title.setFillColor(sf::Color(40, 40, 100));
+        title.setPosition(250, 30);
         window.draw(title);
+
+        drawCube(window, font, cube);
+
+        drawMoveButtons(window, font, moveBtns, moveBtnLabels);
+        for (size_t i = 0; i < moveBtns.size(); ++i) {
+            window.draw(moveBtns[i]);
+            window.draw(moveBtnLabels[i]);
+        }
+
+        drawActionButtons(window, font, actionBtns, actionBtnLabels);
+        for (size_t i = 0; i < actionBtns.size(); ++i) {
+            window.draw(actionBtns[i]);
+            window.draw(actionBtnLabels[i]);
+        }
+
+        drawDropdown(window, font);
+
+        sf::Text st(statusText, font, 18);
+        st.setFillColor(sf::Color(40, 40, 100));
+        st.setPosition(170, 485);
+        window.draw(st);
 
         window.display();
     }
     return 0;
-} 
+}

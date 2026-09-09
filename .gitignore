@@ -1,0 +1,32 @@
+# Compiled binaries and libraries
+*.exe
+*.dll
+*.so
+*.dylib
+*.a
+*.lib
+*.o
+*.obj
+
+# Build directories
+build/
+bin/
+cmake-build-*/
+.cache/
+
+# IDE files
+.idea/
+.vscode/
+*.suo
+*.user
+*.userosv
+*.sln.docstates
+
+# Temporary / test outputs
+scanned_cube.txt
+test_scanned.txt
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
